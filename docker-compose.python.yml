@@ -1,0 +1,20 @@
+# 款款欸展示版：Python（FastAPI）版 API（python 分支）。
+# 啟動：docker compose -f docker-compose.python.yml up -d --build，然後打 http://localhost:8000/healthz
+# 停止並清掉資料：docker compose -f docker-compose.python.yml down -v
+services:
+  python:
+    build: ./python
+    ports:
+      # 只綁本機：DEV_LOGIN 開著時，不要讓同網段的人連進來用假帳號登入。
+      - "127.0.0.1:8000:8000"
+    environment:
+      ADDR: ":8000"
+      DB_PATH: /data/showcase.db
+      # 展示用假登入（/api/auth/dev-login）。正式產品是 LINE／Google／Apple 登入，這個 repo 沒有。
+      DEV_LOGIN: "1"
+    volumes:
+      - python-data:/data
+    restart: unless-stopped
+
+volumes:
+  python-data:
