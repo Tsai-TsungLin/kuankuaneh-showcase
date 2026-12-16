@@ -1,0 +1,15 @@
+# 本機資料庫與執行產物
+data/
+*.db
+*.db-shm
+*.db-wal
+# 環境變數（只提交 .env.example）
+.env
+# Python
+__pycache__/
+.venv/
+.pytest_cache/
+# 工具與暫存
+.claude/
+node_modules/
+.DS_Store
