@@ -59,7 +59,7 @@ flowchart LR
 
 切到 Python 版：`git checkout python`，說明見該分支的 `python/README.md`（master 上的 [`python/README.md`](python/README.md) 只是指引）。
 
-**兩版一致的證據**：差異比對腳本（`python` 分支的 `python/scripts/diff_check.py`）對兩個服務送同一組請求，139 項 0 差異；同一份 Postman collection 兩邊都是 40 個請求、91 個斷言全綠。過程見 [`docs/ai-usage.md`](docs/ai-usage.md) §6。
+**兩版一致的證據**：差異比對腳本（`python` 分支的 `python/scripts/diff_check.py`）對兩個服務送同一組請求，154 項 0 差異；同一份 Postman collection 兩邊都是 40 個請求、91 個斷言全綠。過程見 [`docs/ai-usage.md`](docs/ai-usage.md) §6。
 
 ## 啟動
 

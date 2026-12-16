@@ -196,7 +196,7 @@ curl -sI -A "$UA" https://kuankuaneh.relexes.com/api/packs/1/preview | grep -i c
 | 1:06 | API 正常流程 | 本機 Go 服務：登入 → 建立清單 → 查詢 → 進度 → 帶 base 更新 |
 | 1:49 | 異常處理 | 越權 404、舊版本寫入 409、沒買的付費專區 403、刪除後寫入 410、格式錯誤 400、跨站請求 403，各附設計理由 |
 | 2:52 | 最有價值的設計 | 版本號與樂觀鎖、刪除紀錄、付費內容在伺服器把關（圖解） |
-| 3:34 | 兩版一致 | 同一份 Postman collection 跑 Go 與 Python 都全綠、diff_check 139 項 0 差異 |
+| 3:34 | 兩版一致 | 同一份 Postman collection 跑 Go 與 Python 都全綠、diff_check 139 項 0 差異（錄影當時；審查修正後擴充為 154 項，仍 0 差異） |
 | 3:58 | 未解決的問題 | 分享給旅伴、退款後的超額資料、帳號共享 |
 | 4:18 | 片尾 | Repo 導覽 |
 
