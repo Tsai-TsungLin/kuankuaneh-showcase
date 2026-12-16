@@ -7,7 +7,7 @@
 | 網站 | https://kuankuaneh.relexes.com |
 | iOS App | https://apps.apple.com/tw/app/id6816712362 |
 | Android App | https://play.google.com/store/apps/details?id=com.relexes.kuankuaneh |
-| 展示影片 | （影片製作中） |
+| 展示影片 | [demo/demo.mp4](demo/demo.mp4)（4 分 31 秒，無口白、有字幕；各段時間碼見 [demo/README.md](demo/README.md)） |
 
 > 這個 repo 是從正式產品精選並改寫的後端核心，不是正式程式碼的完整複本。正式產品的 OAuth 登入、金流、App 內購買、後台都不在這裡，展示版用假登入取代，評審不需要任何第三方帳號或金鑰就能啟動與測試。
 
