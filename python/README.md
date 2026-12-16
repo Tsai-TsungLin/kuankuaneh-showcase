@@ -39,7 +39,7 @@ curl http://localhost:8000/healthz
 docker compose -f docker-compose.python.yml down -v   # 停止並刪掉資料
 ```
 
-只用 Dockerfile：`docker build -t kuankuaneh-python python && docker run --rm -p 8000:8000 -e DEV_LOGIN=1 kuankuaneh-python`。
+只用 Dockerfile：`docker build -t kuankuaneh-python python && docker run --rm -p 127.0.0.1:8000:8000 -e DEV_LOGIN=1 kuankuaneh-python`。
 
 環境變數和 Go 版相同：`ADDR`（預設 `:8000`）、`DB_PATH`（預設 `./data/showcase.db`）、`DEV_LOGIN`（`1` 才開放假登入）。
 
@@ -63,7 +63,7 @@ curl -s -XPOST localhost:8000/api/auth/dev-login -d '{"handle":"alice"}'
 uv run pytest -q
 ```
 
-`tests/test_api.py` 每個測試起一個真的 uvicorn 伺服器＋自己的 SQLite 檔，對應 Go 的 13 個 API 整合測試（含 10 個請求帶同一個 base 同時寫入、只能 1 個成功），另加回應標頭與「session 只存 token 的 SHA-256」兩項；`tests/test_lists.py` 對應 `lists_test.go`（額度、進度），另加 JSON 解析、body 上限、輸出跳脫、日期格式與 Go 的比對。
+`tests/test_api.py` 每個測試起一個真的 uvicorn 伺服器＋自己的 SQLite 檔，對應 Go 的 13 個 API 整合測試（含 10 個請求帶同一個 base 同時寫入、只能 1 個成功），另加回應標頭、「session 只存 token 的 SHA-256」、偽造 `X-Forwarded-For` 拿不到新的限流額度、登入在讀 body 之前就回 404／429、深層巢狀 JSON；`tests/test_lists.py` 對應 `lists_test.go`（額度、進度），另加 JSON 解析、body 上限、輸出跳脫、日期格式與 Go 的比對；`tests/test_store.py` 驗證 `COMMIT` 失敗時會 rollback。
 
 **和 Go 版逐一比對**：兩個服務各用全新資料庫、`DEV_LOGIN=1` 啟動後：
 
@@ -71,7 +71,7 @@ uv run pytest -q
 uv run python scripts/diff_check.py http://127.0.0.1:18080 http://127.0.0.1:18000
 ```
 
-涵蓋正常流程、越權、付費規則、各種異常輸入（JSON 後的多餘內容、時間與 base 上限、413、不合法 UTF-8 等）、額度、同源檢查、路由（404／405／路徑清理導向）、刪除與登出、限流。比對狀態碼、重要標頭與 body（token、expiresAt、X-Request-Id 換成佔位字串）。中間會停幾次等限流的權杖桶補滿，整組約 40 秒。
+涵蓋正常流程、越權、付費規則、各種異常輸入（JSON 後的多餘內容、時間與 base 上限、413、不合法 UTF-8、數千位數的 base、名稱含控制字元、未知欄位深層巢狀等）、額度、同源檢查、路由（404／405／路徑清理導向）、刪除與登出、限流（含偽造 `X-Forwarded-For`）。比對狀態碼、重要標頭與 body（token、expiresAt、X-Request-Id 換成佔位字串）。中間會停幾次等限流的權杖桶補滿，整組約 40 秒。
 
 **Postman**：根目錄 collection 的 `baseUrl` 改成 `http://localhost:8000`：
 
@@ -83,8 +83,8 @@ npx -y newman run ../postman/kuankuaneh.postman_collection.json --env-var baseUr
 
 | 檢查 | 結果 |
 |---|---|
-| `uv run pytest -q` | `30 passed` |
-| `diff_check.py`（Go 1.27.5 對 Python） | `共 139 個比對項目，0 個差異` |
+| `uv run pytest -q` | `34 passed` |
+| `diff_check.py`（Go 1.27.5 對 Python） | `共 154 個比對項目，0 個差異` |
 | newman | 40 個請求、91 個斷言，0 失敗（Go 版跑同一份也是 0 失敗） |
 | `docker build` ＋ `docker run` | `/healthz` 回 `200 {"status":"ok"}`，容器健康檢查 `healthy` |
 
@@ -96,7 +96,8 @@ npx -y newman run ../postman/kuankuaneh.postman_collection.json --env-var baseUr
 |---|---|---|
 | 預設埠 | 8080 | 8000（兩版可同時跑） |
 | 存取 log | `log/slog` JSON，時間含微秒 | 同樣的欄位（`request_id`、`method`、`path`、`status`、`dur_ms`），時間到秒；uvicorn 啟動與關機的訊息是純文字 |
-| 連線逾時 | `ReadHeaderTimeout` 5 秒、讀寫各 15 秒 | uvicorn 沒有對應的讀寫逾時設定，只有 keep-alive 逾時 |
+| 連線逾時 | `ReadHeaderTimeout` 5 秒、讀寫各 15 秒、閒置 60 秒 | uvicorn 做不到讀取標頭與讀取 body 的逾時：慢慢送標頭或 body 的連線會一直佔著。能設的都設了：閒置 keep-alive 5 秒（`timeout_keep_alive`）、未收完的標頭最多緩衝 16KB（`h11_max_incomplete_event_size`）。**正式環境前面要放反向代理（nginx、Caddy 等）設讀取逾時** |
+| 反向代理標頭 | 只看連線來源，不讀 `X-Forwarded-For` | 同 Go：`proxy_headers=False`（uvicorn 預設會採信 127.0.0.1 送來的 `X-Forwarded-For`，偽造它就能繞過登入限流）。放在反向代理後面時要改成只信任該代理，限流才看得到真實來源 |
 | HTTP 協定層錯誤（請求列或標頭本身壞掉，進不到應用程式） | `net/http` 回純文字 400 | uvicorn／h11 回自己的純文字 400 |
 | 優雅關機 | `srv.Shutdown`，給 5 秒 | `timeout_graceful_shutdown=5`，同樣 5 秒 |
 | 映像 | `alpine`＋單一 binary | `python:3.14-slim`＋`.venv` |

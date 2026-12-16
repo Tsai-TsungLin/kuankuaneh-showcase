@@ -1,6 +1,6 @@
 # 款款欸展示版：Python（FastAPI）版 API
 # 建置：docker build -t kuankuaneh-python .
-# 啟動：docker run --rm -p 8000:8000 -e DEV_LOGIN=1 kuankuaneh-python
+# 啟動：docker run --rm -p 127.0.0.1:8000:8000 -e DEV_LOGIN=1 kuankuaneh-python
 
 FROM ghcr.io/astral-sh/uv:0.9-python3.14-bookworm-slim AS build
 WORKDIR /app
