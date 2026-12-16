@@ -1,0 +1,20 @@
+# 款款欸展示版：Go 版 API（master 分支）。
+# 啟動：docker compose up -d --build，然後打 http://localhost:8080/healthz
+# 停止並清掉資料：docker compose down -v
+services:
+  go:
+    build: ./golang
+    ports:
+      # 只綁本機：DEV_LOGIN 開著時，不要讓同網段的人連進來用假帳號登入。
+      - "127.0.0.1:8080:8080"
+    environment:
+      ADDR: ":8080"
+      DB_PATH: /data/showcase.db
+      # 展示用假登入（/api/auth/dev-login）。正式產品是 LINE／Google／Apple 登入，這個 repo 沒有。
+      DEV_LOGIN: "1"
+    volumes:
+      - go-data:/data
+    restart: unless-stopped
+
+volumes:
+  go-data:

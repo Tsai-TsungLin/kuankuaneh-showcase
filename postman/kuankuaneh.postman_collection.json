@@ -1,0 +1,1958 @@
+{
+  "info": {
+    "_postman_id": "6b1f3c2e-8a4d-4e7b-9c1a-2f5d7e9b0a11",
+    "name": "款款欸 展示版 API",
+    "description": "款款欸（行李清單）展示版 API。baseUrl 預設 http://localhost:8080（Go 版）；改成 http://localhost:8000 就是打 Python 版，兩邊 API 一致。\n\n整份依序執行即可，清單 id 每次隨機產生，可以重複跑。伺服器需以 DEV_LOGIN=1 啟動。說明見 postman/README.md。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0 健康檢查",
+      "description": "服務與資料庫是否正常。",
+      "item": [
+        {
+          "name": "健康檢查",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/healthz",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "healthz"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"status = ok\", () => pm.expect(pm.response.json().status).to.eql(\"ok\"));",
+                  "pm.test(\"有 request id 與安全標頭\", () => {",
+                  "  pm.expect(pm.response.headers.get(\"X-Request-Id\")).to.match(/^[0-9a-f]{16}$/);",
+                  "  pm.expect(pm.response.headers.get(\"X-Content-Type-Options\")).to.eql(\"nosniff\");",
+                  "  pm.expect(pm.response.headers.get(\"X-Frame-Options\")).to.eql(\"DENY\");",
+                  "  pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1 核心流程",
+      "description": "登入 → 公版清單 → 建立清單 → 查詢 → 進度 → 帶 base 更新 → 列表 → 刪除。後面的資料夾會用到這裡存下的 token。",
+      "item": [
+        {
+          "name": "登入 alice",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/dev-login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "dev-login"
+              ]
+            },
+            "description": "展示用假登入（伺服器要 DEV_LOGIN=1）。token 存進 collection 變數 `aliceToken`。",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"handle\": \"alice\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"回傳 token 與帳號\", () => {",
+                  "  pm.expect(b.token).to.be.a(\"string\").and.have.length.above(20);",
+                  "  pm.expect(b.user.handle).to.eql(\"alice\");",
+                  "  pm.expect(b.expiresAt).to.be.above(Date.now());",
+                  "});",
+                  "pm.collectionVariables.set(\"aliceToken\", b.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "登入 bob",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/dev-login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "dev-login"
+              ]
+            },
+            "description": "展示用假登入（伺服器要 DEV_LOGIN=1）。token 存進 collection 變數 `bobToken`。",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"handle\": \"bob\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"回傳 token 與帳號\", () => {",
+                  "  pm.expect(b.token).to.be.a(\"string\").and.have.length.above(20);",
+                  "  pm.expect(b.user.handle).to.eql(\"bob\");",
+                  "  pm.expect(b.expiresAt).to.be.above(Date.now());",
+                  "});",
+                  "pm.collectionVariables.set(\"bobToken\", b.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "目前登入的帳號",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"alice 擁有寵物專區（id 1）\", () => {",
+                  "  const u = pm.response.json().user;",
+                  "  pm.expect(u.handle).to.eql(\"alice\");",
+                  "  pm.expect(u.ownedPacks).to.eql([1]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "公版清單（alice）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/catalog",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "catalog"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"三個行李位置\", () => pm.expect(b.bags.map(x => x.id)).to.eql([\"domestic\", \"checked\", \"carryon\"]));",
+                  "pm.test(\"基本 15 + 寵物 5 + 潛水 4 = 24 個物品（滑雪未開放不給）\", () => pm.expect(b.items.length).to.eql(24));",
+                  "pm.test(\"寵物專區：買過、可用、不給預覽\", () => {",
+                  "  const pet = b.packs.find(p => p.slug === \"pet\");",
+                  "  pm.expect(pet.owned).to.eql(true);",
+                  "  pm.expect(pet.usable).to.eql(true);",
+                  "  pm.expect(pet.preview).to.eql([]);",
+                  "});",
+                  "pm.test(\"回應標頭 Vary: Authorization\", () => pm.expect(pm.response.headers.get(\"Vary\")).to.include(\"Authorization\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "建立清單（base=0）",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{listId}}?base=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{listId}}"
+              ],
+              "query": [
+                {
+                  "key": "base",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "新清單帶 base=0。名稱前後空白會被去掉、值為 false 的勾選會被丟掉。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{listId}}\",\n  \"name\": \"  東京五天  \",\n  \"type\": \"international\",\n  \"startDate\": \"2027-01-20\",\n  \"packs\": [1],\n  \"checks\": { \"i:11\": true, \"i:12\": true, \"i:99\": false },\n  \"custom\": [ { \"id\": \"cust-0001\", \"name\": \"相機\", \"bag\": \"carryon\", \"categoryId\": 6 } ],\n  \"createdAt\": {{nowMs}},\n  \"updatedAt\": {{nowMs}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 每次執行產生新的清單 id（刪除過的 id 不能再建立，所以不能寫死）",
+                  "pm.collectionVariables.set(\"listId\", \"trip-\" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));",
+                  "pm.collectionVariables.set(\"nowMs\", String(Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 201\", () => pm.response.to.have.status(201));",
+                  "const l = pm.response.json().list;",
+                  "pm.test(\"id 與送出的一致\", () => pm.expect(l.id).to.eql(pm.collectionVariables.get(\"listId\")));",
+                  "pm.test(\"名稱去掉前後空白\", () => pm.expect(l.name).to.eql(\"東京五天\"));",
+                  "pm.test(\"值為 false 的勾選被丟掉\", () => pm.expect(l.checks).to.eql({ \"i:11\": true, \"i:12\": true }));",
+                  "pm.test(\"conflict = false\", () => pm.expect(pm.response.json().conflict).to.eql(false));",
+                  "pm.collectionVariables.set(\"listVersion\", String(l.updatedAt));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "查詢清單",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{listId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{listId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 200\", () => pm.response.to.have.status(200));",
+                  "const l = pm.response.json().list;",
+                  "pm.test(\"拿到同一份\", () => {",
+                  "  pm.expect(l.id).to.eql(pm.collectionVariables.get(\"listId\"));",
+                  "  pm.expect(String(l.updatedAt)).to.eql(pm.collectionVariables.get(\"listVersion\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "打包進度",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{listId}}/progress",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{listId}}",
+                "progress"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 200\", () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test(\"國外：隨身在前、托運在後\", () => pm.expect(p.bags.map(b => b.bag)).to.eql([\"carryon\", \"checked\"]));",
+                  "pm.test(\"隨身 2/6 = 33%（證件 3 + 電子 2 + 自訂相機 1）\", () => {",
+                  "  pm.expect(p.bags[0]).to.include({ checked: 2, total: 6, percent: 33 });",
+                  "});",
+                  "pm.test(\"托運 0/7（衣物 3 + 盥洗 2 + 寵物 2）\", () => pm.expect(p.bags[1]).to.include({ checked: 0, total: 7 }));",
+                  "pm.test(\"尚未完成\", () => pm.expect(p.complete).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "帶 base 更新",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{listId}}?base={{listVersion}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{listId}}"
+              ],
+              "query": [
+                {
+                  "key": "base",
+                  "value": "{{listVersion}}"
+                }
+              ]
+            },
+            "description": "base 帶目前版本。送來的 updatedAt 沒有比目前大時，伺服器改成目前版本 + 1；createdAt 以第一次寫入為準，用戶端改不了。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{listId}}\",\n  \"name\": \"東京五天\",\n  \"type\": \"international\",\n  \"startDate\": \"2027-01-20\",\n  \"packs\": [1],\n  \"checks\": { \"i:11\": true, \"i:12\": true, \"i:13\": true },\n  \"custom\": [ { \"id\": \"cust-0001\", \"name\": \"相機\", \"bag\": \"carryon\", \"categoryId\": 6 } ],\n  \"createdAt\": 1,\n  \"updatedAt\": {{listVersion}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 200\", () => pm.response.to.have.status(200));",
+                  "const l = pm.response.json().list;",
+                  "const old = Number(pm.collectionVariables.get(\"listVersion\"));",
+                  "pm.test(\"版本嚴格遞增：目前版本 + 1\", () => pm.expect(l.updatedAt).to.eql(old + 1));",
+                  "pm.test(\"createdAt 沒有被改成 1\", () => pm.expect(l.createdAt).to.be.above(1));",
+                  "pm.test(\"新勾選已存\", () => pm.expect(l.checks[\"i:13\"]).to.eql(true));",
+                  "pm.collectionVariables.set(\"listVersion\", String(l.updatedAt));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "我的清單列表",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"列表裡有剛建立的清單\", () => {",
+                  "  const ids = pm.response.json().lists.map(l => l.id);",
+                  "  pm.expect(ids).to.include(pm.collectionVariables.get(\"listId\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "刪除清單",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{listId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{listId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"ok = true\", () => pm.expect(pm.response.json().ok).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "刪除後查詢 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{listId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{listId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"錯誤訊息：找不到這份清單\", () => pm.expect(pm.response.json().error).to.eql(\"找不到這份清單\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2 業務規則",
+      "description": "付費專區、自訂物品額度、刪除為準。需要先跑過「1 核心流程」（拿 token 與已刪除的清單 id）。",
+      "item": [
+        {
+          "name": "公版清單（bob 沒買寵物專區）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{bobToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/catalog",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "catalog"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"拿不到寵物專區的完整物品\", () => pm.expect(b.items.map(i => i.name)).to.not.include(\"外出籠\"));",
+                  "pm.test(\"寵物專區只給數量與 5 個名稱的預覽\", () => {",
+                  "  const pet = b.packs.find(p => p.slug === \"pet\");",
+                  "  pm.expect(pet).to.include({ owned: false, usable: false, itemCount: 5 });",
+                  "  pm.expect(pet.preview).to.eql([\"飼料\",\"牽繩\",\"外出籠\",\"便便袋\"]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "沒買付費專區 403",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{bobToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{bobListId}}?base=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{bobListId}}"
+              ],
+              "query": [
+                {
+                  "key": "base",
+                  "value": "0"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{bobListId}}\",\n  \"name\": \"  東京五天  \",\n  \"type\": \"international\",\n  \"startDate\": \"2027-01-20\",\n  \"packs\": [1],\n  \"checks\": { \"i:11\": true, \"i:12\": true, \"i:99\": false },\n  \"custom\": [ { \"id\": \"cust-0001\", \"name\": \"相機\", \"bag\": \"carryon\", \"categoryId\": 6 } ],\n  \"createdAt\": {{nowMs}},\n  \"updatedAt\": {{nowMs}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 每次執行產生新的清單 id（刪除過的 id 不能再建立，所以不能寫死）",
+                  "pm.collectionVariables.set(\"bobListId\", \"trip-\" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));",
+                  "pm.collectionVariables.set(\"nowMs\", String(Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"錯誤訊息：還沒有「寵物專區」的使用權\", () => pm.expect(pm.response.json().error).to.eql(\"還沒有「寵物專區」的使用權\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "即將推出的專區 403",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{bobToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{bobListId}}?base=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{bobListId}}"
+              ],
+              "query": [
+                {
+                  "key": "base",
+                  "value": "0"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{bobListId}}\",\n  \"name\": \"  東京五天  \",\n  \"type\": \"international\",\n  \"startDate\": \"2027-01-20\",\n  \"packs\": [3],\n  \"checks\": { \"i:11\": true, \"i:12\": true, \"i:99\": false },\n  \"custom\": [ { \"id\": \"cust-0001\", \"name\": \"相機\", \"bag\": \"carryon\", \"categoryId\": 6 } ],\n  \"createdAt\": {{nowMs}},\n  \"updatedAt\": {{nowMs}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"錯誤訊息：「滑雪專區」尚未開放\", () => pm.expect(pm.response.json().error).to.eql(\"「滑雪專區」尚未開放\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "不存在的專區 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{bobToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{bobListId}}?base=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{bobListId}}"
+              ],
+              "query": [
+                {
+                  "key": "base",
+                  "value": "0"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{bobListId}}\",\n  \"name\": \"  東京五天  \",\n  \"type\": \"international\",\n  \"startDate\": \"2027-01-20\",\n  \"packs\": [99],\n  \"checks\": { \"i:11\": true, \"i:12\": true, \"i:99\": false },\n  \"custom\": [ { \"id\": \"cust-0001\", \"name\": \"相機\", \"bag\": \"carryon\", \"categoryId\": 6 } ],\n  \"createdAt\": {{nowMs}},\n  \"updatedAt\": {{nowMs}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"錯誤訊息：專區不正確\", () => pm.expect(pm.response.json().error).to.eql(\"專區不正確\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "免費專區 OK",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{bobToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{bobListId}}?base=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{bobListId}}"
+              ],
+              "query": [
+                {
+                  "key": "base",
+                  "value": "0"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{bobListId}}\",\n  \"name\": \"  東京五天  \",\n  \"type\": \"international\",\n  \"startDate\": \"2027-01-20\",\n  \"packs\": [2],\n  \"checks\": { \"i:11\": true, \"i:12\": true, \"i:99\": false },\n  \"custom\": [ { \"id\": \"cust-0001\", \"name\": \"相機\", \"bag\": \"carryon\", \"categoryId\": 6 } ],\n  \"createdAt\": {{nowMs}},\n  \"updatedAt\": {{nowMs}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"專區只有潛水（id 2）\", () => pm.expect(pm.response.json().list.packs).to.eql([2]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "收尾：刪除 bob 的清單",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{bobToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{bobListId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{bobListId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "自訂物品額度 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{quotaListId}}?base=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{quotaListId}}"
+              ],
+              "query": [
+                {
+                  "key": "base",
+                  "value": "0"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{quotaBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 每次執行產生新的清單 id（刪除過的 id 不能再建立，所以不能寫死）",
+                  "pm.collectionVariables.set(\"quotaListId\", \"trip-\" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));",
+                  "pm.collectionVariables.set(\"nowMs\", String(Date.now()));",
+                  "",
+                  "// 一份清單放 26 種不同名稱的自訂物品：超過每人 25 種的額度",
+                  "const custom = [];",
+                  "for (let i = 1; i <= 26; i++) {",
+                  "  const n = String(i).padStart(2, \"0\");",
+                  "  custom.push({ id: \"cust-q\" + n + \"xx\", name: \"額度測試\" + n, bag: \"carryon\", categoryId: 6 });",
+                  "}",
+                  "pm.collectionVariables.set(\"quotaBody\", JSON.stringify({",
+                  "  id: pm.collectionVariables.get(\"quotaListId\"), name: \"額度測試\", type: \"international\",",
+                  "  custom, createdAt: Date.now(), updatedAt: Date.now()",
+                  "}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"錯誤訊息：自訂物品已達上限（每人 25 種）\", () => pm.expect(pm.response.json().error).to.eql(\"自訂物品已達上限（每人 25 種）\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "刪除後 PUT 410",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{listId}}?base=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{listId}}"
+              ],
+              "query": [
+                {
+                  "key": "base",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "「1 核心流程」刪掉的那份清單：刪除為準，遲到的寫入不能把它建回來。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{listId}}\",\n  \"name\": \"  東京五天  \",\n  \"type\": \"international\",\n  \"startDate\": \"2027-01-20\",\n  \"packs\": [],\n  \"checks\": { \"i:11\": true, \"i:12\": true, \"i:99\": false },\n  \"custom\": [ { \"id\": \"cust-0001\", \"name\": \"相機\", \"bag\": \"carryon\", \"categoryId\": 6 } ],\n  \"createdAt\": {{nowMs}},\n  \"updatedAt\": {{nowMs}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"nowMs\", String(Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 410\", () => pm.response.to.have.status(410));",
+                  "pm.test(\"deleted = true 與訊息\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.deleted).to.eql(true);",
+                  "  pm.expect(b.error).to.eql(\"這份清單已經刪除\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3 異常",
+      "description": "輸入驗證、版本衝突、越權、未登入、CSRF、路由錯誤。需要先跑過「1 核心流程」拿 token。",
+      "item": [
+        {
+          "name": "格式錯誤 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{conflictListId}}?base=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{conflictListId}}"
+              ],
+              "query": [
+                {
+                  "key": "base",
+                  "value": "0"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{not json",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 每次執行產生新的清單 id（刪除過的 id 不能再建立，所以不能寫死）",
+                  "pm.collectionVariables.set(\"conflictListId\", \"trip-\" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));",
+                  "pm.collectionVariables.set(\"nowMs\", String(Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"錯誤訊息：格式錯誤\", () => pm.expect(pm.response.json().error).to.eql(\"格式錯誤\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "缺 base 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{conflictListId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{conflictListId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{conflictListId}}\",\n  \"name\": \"測試清單\",\n  \"type\": \"domestic\",\n  \"createdAt\": {{nowMs}},\n  \"updatedAt\": {{nowMs}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"錯誤訊息：base 版本不正確\", () => pm.expect(pm.response.json().error).to.eql(\"base 版本不正確\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "清單 id 格式錯誤 400",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/bad!id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "bad!id"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"錯誤訊息：清單 id 不正確\", () => pm.expect(pm.response.json().error).to.eql(\"清單 id 不正確\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "body 的 id 與網址不一致 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/trip-mismatch01?base=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "trip-mismatch01"
+              ],
+              "query": [
+                {
+                  "key": "base",
+                  "value": "0"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{conflictListId}}\",\n  \"name\": \"測試清單\",\n  \"type\": \"domestic\",\n  \"createdAt\": {{nowMs}},\n  \"updatedAt\": {{nowMs}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"錯誤訊息：清單 id 與網址不一致\", () => pm.expect(pm.response.json().error).to.eql(\"清單 id 與網址不一致\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "名稱空白 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{conflictListId}}?base=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{conflictListId}}"
+              ],
+              "query": [
+                {
+                  "key": "base",
+                  "value": "0"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{conflictListId}}\",\n  \"name\": \"   \",\n  \"type\": \"domestic\",\n  \"createdAt\": {{nowMs}},\n  \"updatedAt\": {{nowMs}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"錯誤訊息：名稱不能空白\", () => pm.expect(pm.response.json().error).to.eql(\"名稱不能空白\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "準備：建立衝突測試用清單 201",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{conflictListId}}?base=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{conflictListId}}"
+              ],
+              "query": [
+                {
+                  "key": "base",
+                  "value": "0"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{conflictListId}}\",\n  \"name\": \"測試清單\",\n  \"type\": \"domestic\",\n  \"createdAt\": {{nowMs}},\n  \"updatedAt\": {{nowMs}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"conflictVersion\", String(pm.response.json().list.updatedAt));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "重複建立 409",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{conflictListId}}?base=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{conflictListId}}"
+              ],
+              "query": [
+                {
+                  "key": "base",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "另一台裝置也用 base=0 建立同一個 id：伺服器已經有了，回 409 並附上伺服器那一份讓用戶端合併。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{conflictListId}}\",\n  \"name\": \"測試清單\",\n  \"type\": \"domestic\",\n  \"createdAt\": {{nowMs}},\n  \"updatedAt\": {{nowMs}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 409\", () => pm.response.to.have.status(409));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"conflict = true，附上伺服器那一份\", () => {",
+                  "  pm.expect(b.conflict).to.eql(true);",
+                  "  pm.expect(b.error).to.eql(\"這份清單已在其他裝置修改，請合併後再送出\");",
+                  "  pm.expect(String(b.list.updatedAt)).to.eql(pm.collectionVariables.get(\"conflictVersion\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "用目前版本更新 200",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{conflictListId}}?base={{conflictVersion}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{conflictListId}}"
+              ],
+              "query": [
+                {
+                  "key": "base",
+                  "value": "{{conflictVersion}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{conflictListId}}\",\n  \"name\": \"測試清單\",\n  \"type\": \"domestic\",\n  \"createdAt\": {{nowMs}},\n  \"updatedAt\": {{nowMs}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"版本前進\", () => pm.expect(pm.response.json().list.updatedAt).to.be.above(Number(pm.collectionVariables.get(\"conflictVersion\"))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "拿舊 base 再寫 409",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{conflictListId}}?base={{conflictVersion}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{conflictListId}}"
+              ],
+              "query": [
+                {
+                  "key": "base",
+                  "value": "{{conflictVersion}}"
+                }
+              ]
+            },
+            "description": "同一個 base 第二次送：伺服器版本已經變了，不寫入。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{conflictListId}}\",\n  \"name\": \"測試清單\",\n  \"type\": \"domestic\",\n  \"createdAt\": {{nowMs}},\n  \"updatedAt\": {{nowMs}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"附上的伺服器版本比 base 新\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conflict).to.eql(true);",
+                  "  pm.expect(b.list.updatedAt).to.be.above(Number(pm.collectionVariables.get(\"conflictVersion\")));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "越權：bob 讀 alice 的清單 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{bobToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{conflictListId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{conflictListId}}"
+              ]
+            },
+            "description": "別人的清單 id 一律 404，不透露「存在但不是你的」。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"錯誤訊息：找不到這份清單\", () => pm.expect(pm.response.json().error).to.eql(\"找不到這份清單\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "越權：bob 讀 alice 清單的進度 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{bobToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{conflictListId}}/progress",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{conflictListId}}",
+                "progress"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"錯誤訊息：找不到這份清單\", () => pm.expect(pm.response.json().error).to.eql(\"找不到這份清單\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "越權後 alice 的清單仍在",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{conflictListId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{conflictListId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"內容沒被動到\", () => pm.expect(pm.response.json().list.name).to.eql(\"測試清單\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "收尾：刪除衝突測試用清單",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/{{conflictListId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "{{conflictListId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "未登入 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"錯誤訊息：請先登入\", () => pm.expect(pm.response.json().error).to.eql(\"請先登入\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "偽造 token 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer forged-token-0000"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"錯誤訊息：登入狀態已失效，請重新登入\", () => pm.expect(pm.response.json().error).to.eql(\"登入狀態已失效，請重新登入\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "不存在的帳號 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/dev-login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "dev-login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"handle\": \"mallory\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"錯誤訊息：帳號不存在\", () => pm.expect(pm.response.json().error).to.eql(\"帳號不存在\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "跨站 Origin 403",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              },
+              {
+                "key": "Origin",
+                "value": "https://evil.example"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/trip-csrf0001",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "trip-csrf0001"
+              ]
+            },
+            "description": "模擬惡意網站的瀏覽器送出寫入請求。GET 不檢查；Postman、curl 不帶 Origin 所以平常放行。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"錯誤訊息：不接受跨站請求\", () => pm.expect(pm.response.json().error).to.eql(\"不接受跨站請求\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "跨站 Sec-Fetch-Site 403",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{aliceToken}}"
+              },
+              {
+                "key": "Sec-Fetch-Site",
+                "value": "cross-site"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me/lists/trip-csrf0001",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me",
+                "lists",
+                "trip-csrf0001"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"錯誤訊息：不接受跨站請求\", () => pm.expect(pm.response.json().error).to.eql(\"不接受跨站請求\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "不存在的路由 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/nope",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "nope"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"錯誤訊息：找不到\", () => pm.expect(pm.response.json().error).to.eql(\"找不到\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "錯誤方法 405",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/catalog",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "catalog"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"狀態碼 405\", () => pm.response.to.have.status(405));",
+                  "pm.test(\"錯誤訊息：不支援這個方法\", () => pm.expect(pm.response.json().error).to.eql(\"不支援這個方法\"));",
+                  "",
+                  "pm.test(\"Allow 標頭列出允許的方法\", () => pm.expect(pm.response.headers.get(\"Allow\")).to.include(\"GET\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "aliceToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "bobToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "quotaListId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "quotaBody",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "conflictListId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "conflictVersion",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "nowMs",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
